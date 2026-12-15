@@ -18,7 +18,7 @@ rules_proto_toolchains()
 
 git_repository(
     name = "workflow",
-    commit = "3d5739960ac34d6164d5fec0abf268e83d72fe93",
+    commit = "d083f9e351684e6fa68fdade9fca3de9aa3f98dc",
     remote = "https://github.com/sogou/workflow.git")
 
 new_git_repository(
