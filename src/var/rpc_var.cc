@@ -447,21 +447,19 @@ void HistogramVar::collect(RPCVarCollector *collector)
 	collector->collect_histogram_begin(this);
 	for (; i < this->bucket_boundaries.size(); i++)
 	{
-		// current += this->bucket_counts[i];
-		current = this->bucket_counts[i];
+		current += this->bucket_counts[i];
 		collector->collect_histogram_each(this, this->bucket_boundaries[i],
 										  current);
 	}
 
-	// current += this->bucket_counts[i];
-	current = this->bucket_counts[i];
+	current += this->bucket_counts[i];
 	collector->collect_histogram_each(this, DBL_MAX, current);
 	collector->collect_histogram_end(this, this->sum, this->count);
 }
 
 void HistogramVar::reset()
 {
-	for (size_t i = 0; i < this->bucket_boundaries.size(); i++)
+	for (size_t i = 0; i < this->bucket_counts.size(); i++)
 		this->bucket_counts[i] = 0;
 	this->sum = 0;
 	this->count = 0;
