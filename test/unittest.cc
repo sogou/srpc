@@ -215,6 +215,84 @@ TEST(Thrift, unittest)
 	test_thrift<ThriftServer, TestThrift::ThriftClient>(server);
 }
 
+class ContainerItem : public ThriftIDLMessage
+{
+public:
+	int32_t id = 0;
+	int32_t extra = 0;
+
+	struct ISSET
+	{
+		bool extra = false;
+	} __isset;
+
+	ContainerItem()
+	{
+		this->elements = ThriftElementsImpl<ContainerItem>::get_elements_instance();
+		this->descriptor = ThriftDescriptorImpl<ContainerItem, TDT_STRUCT, void, void>::get_instance();
+	}
+
+private:
+	static void StaticElementsImpl(std::list<struct_element> *elements)
+	{
+		using I32 = ThriftDescriptorImpl<int32_t, TDT_I32, void, void>;
+		const ContainerItem *st = (const ContainerItem *)0;
+		const char *base = (const char *)st;
+		(void)base;
+		elements->push_back({I32::get_instance(), "id", 0, (const char *)(&st->id) - base, 1, THRIFT_STRUCT_FIELD_REQUIRED});
+		elements->push_back({I32::get_instance(), "extra", (const char *)(&st->__isset.extra) - base, (const char *)(&st->extra) - base, 2, THRIFT_STRUCT_FIELD_OPTIONAL});
+	}
+	friend class ThriftElementsImpl<ContainerItem>;
+};
+
+TEST(Thrift, container_of_struct)
+{
+	using KEY = ThriftDescriptorImpl<int32_t, TDT_I32, void, void>;
+	using VAL = ThriftDescriptorImpl<ContainerItem, TDT_STRUCT, void, void>;
+	using LIST = std::vector<ContainerItem>;
+	using MAP = std::map<int32_t, ContainerItem>;
+	const auto *list_desc = ThriftDescriptorImpl<LIST, TDT_LIST, void, VAL>::get_instance();
+	const auto *map_desc = ThriftDescriptorImpl<MAP, TDT_MAP, KEY, VAL>::get_instance();
+	LIST list(2);
+	MAP map;
+
+	list[0].id = 1;
+	list[0].extra = 100;
+	list[0].__isset.extra = true;
+	list[1].id = 2;
+	map[1] = list[0];
+	map[2] = list[1];
+
+	{
+		LIST out;
+		RPCBuffer buf;
+		ThriftBuffer buffer(&buf);
+
+		EXPECT_TRUE(list_desc->json_writer(&list, &buffer));
+		out.resize(1);	// replaced by the result
+		EXPECT_TRUE(list_desc->json_reader(&buffer, &out));
+		ASSERT_EQ(out.size(), 2);
+		EXPECT_TRUE(out[0].__isset.extra);
+		EXPECT_EQ(out[0].extra, 100);
+		EXPECT_FALSE(out[1].__isset.extra);
+		EXPECT_EQ(out[1].extra, 0);
+	}
+
+	{
+		MAP out;
+		RPCBuffer buf;
+		ThriftBuffer buffer(&buf);
+
+		EXPECT_TRUE(map_desc->writer(&map, &buffer));
+		EXPECT_TRUE(map_desc->reader(&buffer, &out));
+		ASSERT_EQ(out.size(), 2);
+		EXPECT_TRUE(out[1].__isset.extra);
+		EXPECT_EQ(out[1].extra, 100);
+		EXPECT_FALSE(out[2].__isset.extra);
+		EXPECT_EQ(out[2].extra, 0);
+	}
+}
+
 TEST(ThriftHttp, unittest)
 {
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;
