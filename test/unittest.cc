@@ -182,6 +182,64 @@ void test_thrift(SERVER& server)
 	server.stop();
 }
 
+static bool json_string_read(const std::string& json, size_t piece, std::string& str)
+{
+	RPCBuffer buf;
+	ThriftBuffer buffer(&buf);
+
+	for (size_t i = 0; i < json.size(); i += piece)
+	{
+		buf.append(json.data() + i, std::min(piece, json.size() - i),
+				   BUFFER_MODE_NOCOPY);
+	}
+
+	return ThriftJsonUtil::read_string(&buffer, &str);
+}
+
+TEST(ThriftJson, string)
+{
+	const struct
+	{
+		std::string str;
+		std::string json;
+	} cases[] = {
+		{ "hello", "\"hello\"" },
+		{ "a\"b\\c/d\b\f\n\r\te", "\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\te\"" },
+		{ "\x01\x1f", "\"\\u0001\\u001F\"" },
+		{ "x\xc3\xa9y", "\"x\\u00E9y\"" },
+		{ "\xe4\xbd\xa0\xe5\xa5\xbd", "\"\\u4F60\\u597D\"" },
+		{ "\xf0\x9f\x98\x80!", "\"\\uD83D\\uDE00!\"" },
+	};
+	std::string str;
+	std::string json;
+
+	for (const auto& c : cases)
+	{
+		EXPECT_TRUE(ThriftJsonUtil::escape_string(c.str, json));
+		EXPECT_EQ(json, c.json);
+
+		for (size_t piece = 1; piece <= c.json.size(); piece++)
+		{
+			EXPECT_TRUE(json_string_read(c.json, piece, str)) << c.json;
+			EXPECT_EQ(str, c.str);
+		}
+	}
+
+	// UTF-8 which is not escaped
+	EXPECT_TRUE(json_string_read("\"\xe4\xbd\xa0\"", 1, str));
+	EXPECT_EQ(str, "\xe4\xbd\xa0");
+
+	// invalid strings
+	EXPECT_FALSE(json_string_read("\"\\u12G4\"", 100, str));
+	EXPECT_FALSE(json_string_read("\"\\uD83D\"", 100, str));
+	EXPECT_FALSE(json_string_read("\"\\uD83Dx\"", 100, str));
+	EXPECT_FALSE(json_string_read("\"\\uDE00\"", 100, str));
+	EXPECT_FALSE(ThriftJsonUtil::escape_string("\xe4\xbd", json));
+	EXPECT_FALSE(ThriftJsonUtil::escape_string("\xc0\x80", json));
+	EXPECT_FALSE(ThriftJsonUtil::escape_string("\xed\xa0\x80", json));
+	EXPECT_FALSE(ThriftJsonUtil::escape_string("\xff", json));
+}
+
 TEST(SRPC, unittest)
 {
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;

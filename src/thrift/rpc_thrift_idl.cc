@@ -282,12 +282,37 @@ static constexpr int THRIFT_JSON_STATE_STRING_STATE_U3		= 3;
 static constexpr int THRIFT_JSON_STATE_STRING_STATE_U2		= 4;
 static constexpr int THRIFT_JSON_STATE_STRING_STATE_U1		= 5;
 
+static void __append_utf8(std::string *str, int n)
+{
+	if (n < 0x80)
+		*str += (char)n;
+	else if (n < 0x800)
+	{
+		*str += (char)(0xC0 | (n >> 6));
+		*str += (char)(0x80 | (n & 0x3F));
+	}
+	else if (n < 0x10000)
+	{
+		*str += (char)(0xE0 | (n >> 12));
+		*str += (char)(0x80 | ((n >> 6) & 0x3F));
+		*str += (char)(0x80 | (n & 0x3F));
+	}
+	else
+	{
+		*str += (char)(0xF0 | (n >> 18));
+		*str += (char)(0x80 | ((n >> 12) & 0x3F));
+		*str += (char)(0x80 | ((n >> 6) & 0x3F));
+		*str += (char)(0x80 | (n & 0x3F));
+	}
+}
+
 bool ThriftJsonUtil::read_string(ThriftBuffer *buffer, std::string *str)
 {
 	int state = THRIFT_JSON_STATE_STRING_STATE_NORMAL;
 	const void *buf;
 	size_t buflen;
-	int n;
+	int n = 0;
+	int high = 0;	// high surrogate waiting for the low one
 
 	if (!skip_character(buffer, '\"'))
 		return false;
@@ -298,6 +323,7 @@ bool ThriftJsonUtil::read_string(ThriftBuffer *buffer, std::string *str)
 	while (buflen = buffer->buffer->peek(&buf), buf && buflen > 0)
 	{
 		size_t i = 0;
+		size_t start = 0;	// begin of the characters not appended yet
 		char *base = (char *)buf;
 
 		while (i < buflen)
@@ -306,80 +332,71 @@ bool ThriftJsonUtil::read_string(ThriftBuffer *buffer, std::string *str)
 
 			if (state == THRIFT_JSON_STATE_STRING_STATE_NORMAL)
 			{
+				if (high != 0 && ch != '\\')
+					return false;
+
 				if (ch == '\"')
 				{
-					if (i > 0)
-					{
-						if (str)
-							str->append(base, base + i - 1);
-					}
+					if (str)
+						str->append(base + start, base + i - 1);
 
 					buffer->buffer->seek(i);
 					return true;
 				}
 				else if (ch == '\\')
+				{
+					if (str)
+						str->append(base + start, base + i - 1);
+
 					state = THRIFT_JSON_STATE_STRING_STATE_Q1;
-				else if (ch >= 0 && ch < 32)
+				}
+				else if (ch < 32)
 					return false;
 			}
 			else if (state == THRIFT_JSON_STATE_STRING_STATE_Q1)
 			{
+				if (ch == 'u')
+				{
+					n = 0;
+					state = THRIFT_JSON_STATE_STRING_STATE_U4;
+					continue;
+				}
+
+				if (high != 0)
+					return false;
+
 				switch (ch)
 				{
 				case '\"':
-					if (str)
-						*str += (char)0x22;
-
-					break;
 				case '\\':
-					if (str)
-						*str += (char)0x5C;
-
-					break;
 				case '/':
-					if (str)
-						*str += (char)0x2F;
-
 					break;
 				case 'b':
-					if (str)
-						*str += (char)0x08;
-
+					ch = 0x08;
 					break;
 				case 'f':
-					if (str)
-						*str += (char)0x0C;
-
+					ch = 0x0C;
 					break;
 				case 'n':
-					if (str)
-						*str += (char)0x0A;
-
+					ch = 0x0A;
 					break;
 				case 'r':
-					if (str)
-						*str += (char)0x0D;
-
+					ch = 0x0D;
 					break;
 				case 't':
-					if (str)
-						*str += (char)0x09;
-
-					break;
-				case 'u':
-					n = 0;
-					state = THRIFT_JSON_STATE_STRING_STATE_U4;
+					ch = 0x09;
 					break;
 				default:
 					return false;
 				}
 
+				if (str)
+					*str += (char)ch;
+
+				start = i;
 				state = THRIFT_JSON_STATE_STRING_STATE_NORMAL;
 			}
-			else if (state == THRIFT_JSON_STATE_STRING_STATE_U4
-					|| state == THRIFT_JSON_STATE_STRING_STATE_U3
-					|| state == THRIFT_JSON_STATE_STRING_STATE_U2
-					|| state == THRIFT_JSON_STATE_STRING_STATE_U1)
+			else
 			{
 				int x = __hex_int(ch);
 
@@ -387,48 +404,40 @@ bool ThriftJsonUtil::read_string(ThriftBuffer *buffer, std::string *str)
 					return false;
 
 				n = n * 16 + x;
-				if (state == THRIFT_JSON_STATE_STRING_STATE_U1)
-				{
-					if (n < 0 || n >= 65536)
-						return false;
-					if (n < 128)
-					{
-						if (str)
-							*str += (char)n;
-					}
-					else if (n < 2048)
-					{
-						if (str)
-						{
-							*str += (char)(192 | (n >> 6));
-							*str += (char)(128 | (n & 0x3F));
-						}
-					}
-					else
-					{
-						if (str)
-						{
-							*str += (char)(224 | (n >> 12));
-							*str += (char)(128 | (n & 0XFC0));
-							*str += (char)(128 | (n & 0x3F));
-						}
-					}
-
-					state = THRIFT_JSON_STATE_STRING_STATE_NORMAL;
-				}
-				else if (state == THRIFT_JSON_STATE_STRING_STATE_U2)
-					state = THRIFT_JSON_STATE_STRING_STATE_U1;
+				if (state == THRIFT_JSON_STATE_STRING_STATE_U4)
+					state = THRIFT_JSON_STATE_STRING_STATE_U3;
 				else if (state == THRIFT_JSON_STATE_STRING_STATE_U3)
 					state = THRIFT_JSON_STATE_STRING_STATE_U2;
-				else if (state == THRIFT_JSON_STATE_STRING_STATE_U4)
-					state = THRIFT_JSON_STATE_STRING_STATE_U3;
+				else if (state == THRIFT_JSON_STATE_STRING_STATE_U2)
+					state = THRIFT_JSON_STATE_STRING_STATE_U1;
+				else
+				{
+					bool is_low = (n >= 0xDC00 && n <= 0xDFFF);
+
+					if (is_low != (high != 0))
+						return false;
+
+					if (n >= 0xD800 && n <= 0xDBFF)
+						high = n;
+					else
+					{
+						if (is_low)
+							n = 0x10000 + ((high - 0xD800) << 10) + (n - 0xDC00);
+
+						if (str)
+							__append_utf8(str, n);
+
+						high = 0;
+					}
+
+					start = i;
+					state = THRIFT_JSON_STATE_STRING_STATE_NORMAL;
+				}
 			}
-			else
-				return false;
 		}
 
-		if (str)
-			str->append(base, base + buflen);
+		if (str && state == THRIFT_JSON_STATE_STRING_STATE_NORMAL)
+			str->append(base + start, base + buflen);
 
 		buffer->buffer->seek(buflen);
 	}
@@ -501,6 +510,15 @@ bool ThriftJsonUtil::skip_one_element(ThriftBuffer *buffer)
 	return false;
 }
 
+static void __append_u4(std::string& str, int n)
+{
+	str += "\\u";
+	str += __hex_ch((n >> 12) & 0xF);
+	str += __hex_ch((n >> 8) & 0xF);
+	str += __hex_ch((n >> 4) & 0xF);
+	str += __hex_ch(n & 0xF);
+}
+
 bool ThriftJsonUtil::escape_string(const std::string& str, std::string& escape_str)
 {
 	size_t slen = str.size();
@@ -512,52 +530,54 @@ bool ThriftJsonUtil::escape_string(const std::string& str, std::string& escape_s
 
 		if (ch > 127)
 		{
-			int n = 0;
+			int n;
+			int min;
+			int left;
 
 			if ((ch >> 5) == 6)
 			{
-				if (i + 1 >= slen)
-					return false;
-
 				n = ch & 0x1F;
-				ch = str[++i];
-				if ((ch >> 6) != 2)
-					return false;
-
-				n += ch & 0x3F;
-				if (n < 0x80)
-					return false;
+				min = 0x80;
+				left = 1;
 			}
 			else if ((ch >> 4) == 14)
 			{
-				if (i + 2 >= slen)
-					return false;
-
 				n = ch & 0xF;
-				ch = str[++i];
-				if ((ch >> 6) != 2)
-					return false;
-
-				n += ch & 0x3F;
-				ch = str[++i];
-				if ((ch >> 6) != 2)
-					return false;
-
-				n += ch & 0x3F;
-				if (n < 0x800)
-					return false;
+				min = 0x800;
+				left = 2;
+			}
+			else if ((ch >> 3) == 30)
+			{
+				n = ch & 0x7;
+				min = 0x10000;
+				left = 3;
 			}
 			else
 				return false;
 
-			escape_str += "\\u";
-			escape_str += __hex_ch(n / 4096);
-			n /= 4096;
-			escape_str += __hex_ch(n / 256);
-			n /= 256;
-			escape_str += __hex_ch(n / 16);
-			n /= 16;
-			escape_str += __hex_ch(n);
+			while (left-- > 0)
+			{
+				if (++i >= slen)
+					return false;
+
+				ch = str[i];
+				if ((ch >> 6) != 2)
+					return false;
+
+				n = (n << 6) | (ch & 0x3F);
+			}
+
+			if (n < min || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF))
+				return false;
+
+			if (n >= 0x10000)
+			{
+				n -= 0x10000;
+				__append_u4(escape_str, 0xD800 + (n >> 10));
+				__append_u4(escape_str, 0xDC00 + (n & 0x3FF));
+			}
+			else
+				__append_u4(escape_str, n);
 		}
 		else if (ch == 0x22)
 			escape_str += "\\\"";
@@ -575,13 +595,8 @@ bool ThriftJsonUtil::escape_string(const std::string& str, std::string& escape_s
 			escape_str += "\\r";
 		else if (ch == 0x09)
 			escape_str += "\\t";
-		else if (ch >= 0 && ch < 32)
-		{
-			escape_str += "\\u00";
-			escape_str += __hex_ch(ch / 16);
-			ch /= 16;
-			escape_str += __hex_ch(ch);
-		}
+		else if (ch < 32)
+			__append_u4(escape_str, ch);
 		else
 			escape_str += ch;
 	}
