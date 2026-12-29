@@ -25,6 +25,7 @@
 #include "workflow/WFFacilities.h"
 #include "test_pb.srpc.h"
 #include "test_thrift.srpc.h"
+#include "srpc/rpc_trace_filter.h"
 
 using namespace srpc;
 using namespace unit;
@@ -123,6 +124,16 @@ void test_pb(SERVER& server)
 	EXPECT_EQ(res.second.success, true);
 	EXPECT_EQ(res.first.c(), 123 + 456);
 
+	RPCTraceDefault filter;
+	CLIENT trace_client(&client_params);
+	RPCSyncContext ctx2;
+	AddResponse resp2;
+
+	trace_client.add_filter(&filter);
+	trace_client.Add(&req1, &resp2, &ctx2);
+	EXPECT_EQ(ctx2.success, true);
+	EXPECT_EQ(resp2.c(), 123 + 456);
+
 	server.stop();
 }
 
@@ -177,6 +188,14 @@ void test_thrift(SERVER& server)
 	client.send_add(123, 456);
 	c = client.recv_add();
 	EXPECT_EQ(client.thrift_last_sync_success(), true);
+	EXPECT_EQ(c, 123 + 456);
+
+	RPCTraceDefault filter;
+	CLIENT trace_client(&client_params);
+
+	trace_client.add_filter(&filter);
+	c = trace_client.add(123, 456);
+	EXPECT_EQ(trace_client.thrift_last_sync_success(), true);
 	EXPECT_EQ(c, 123 + 456);
 
 	server.stop();
