@@ -250,10 +250,9 @@ bool ThriftJsonUtil::read_double(ThriftBuffer *buffer, double& d)
 		}
 
 		str.append(base, base + i);
+		buffer->buffer->seek(i);
 		if (i < buflen)
 			break;
-
-		buffer->buffer->seek(buflen);
 	}
 
 	if (str.empty())
@@ -271,7 +270,8 @@ bool ThriftJsonUtil::read_double(ThriftBuffer *buffer, double& d)
 		 || end > str.c_str() + str.size())	// should never happend
 		return false;
 
-	buffer->buffer->seek(str.c_str() + str.size() - end);
+	// give back what strtod() did not use
+	buffer->buffer->seek(end - (str.c_str() + str.size()));
 	return true;
 }
 

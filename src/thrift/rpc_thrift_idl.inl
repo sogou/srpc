@@ -14,6 +14,9 @@
   limitations under the License.
 */
 
+#include <stdio.h>
+#include <stdlib.h>
+
 namespace srpc
 {
 
@@ -1126,8 +1129,17 @@ template<>
 inline bool ThriftDescriptorImpl<double, TDT_DOUBLE, void, void>::write_json(const void *data, ThriftBuffer *buffer)
 {
 	const double *p = static_cast<const double *>(data);
+	char str[32];
 
-	return buffer->writeStringBody(std::to_string(*p));
+	// the shortest one which can be read back as the same value
+	for (int precision = 15; precision <= 17; precision++)
+	{
+		snprintf(str, sizeof (str), "%.*g", precision, *p);
+		if (strtod(str, NULL) == *p)
+			break;
+	}
+
+	return buffer->writeStringBody(str);
 }
 
 template<>

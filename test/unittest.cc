@@ -207,6 +207,40 @@ TEST(BRPC, unittest)
 	test_pb<BRPCServer, TestPB::BRPCClient>(server);
 }
 
+TEST(ThriftJson, double)
+{
+	using ELE = ThriftDescriptorImpl<double, TDT_DOUBLE, void, void>;
+	using LIST = std::vector<double>;
+	const auto *desc = ThriftDescriptorImpl<LIST, TDT_LIST, void, ELE>::get_instance();
+	const LIST in = { 0, 1.5, -2, 0.1, 1.0 / 3, 1e-9, 6.02214076e23, 1.7976931348623157e308 };
+	std::string json;
+	RPCBuffer buf;
+	ThriftBuffer buffer(&buf);
+	const void *p;
+	size_t len;
+
+	EXPECT_TRUE(desc->json_writer(&in, &buffer));
+	while (len = buf.fetch(&p), len > 0)
+		json.append((const char *)p, len);
+
+	EXPECT_EQ(json.substr(0, 14), "[0,1.5,-2,0.1,");
+	for (size_t piece = 1; piece <= json.size(); piece++)
+	{
+		LIST out;
+		RPCBuffer in_buf;
+		ThriftBuffer in_buffer(&in_buf);
+
+		for (size_t i = 0; i < json.size(); i += piece)
+		{
+			in_buf.append(json.data() + i, std::min(piece, json.size() - i),
+						  BUFFER_MODE_NOCOPY);
+		}
+
+		EXPECT_TRUE(desc->json_reader(&in_buffer, &out));
+		EXPECT_EQ(in, out);
+	}
+}
+
 TEST(Thrift, unittest)
 {
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;
