@@ -88,6 +88,7 @@ public:
 		if (!buffer->readI32(count))
 			return false;
 
+		list->clear();
 		list->resize(count);
 		for (auto& ele : *list)
 		{
@@ -123,12 +124,12 @@ public:
 		T *list = static_cast<T *>(data);
 		const auto *val_desc = VALIMPL::get_instance();
 		bool is_first = true;
-		typename T::value_type ele;
 		char ch;
 
 		if (!ThriftJsonUtil::skip_character(buffer, '['))
 			return false;
 
+		list->clear();
 		while (ThriftJsonUtil::peek_first_meaningful_char(buffer, ch))
 		{
 			if (ch == ']')
@@ -145,6 +146,8 @@ public:
 				if (ch != ',')
 					break;
 			}
+
+			typename T::value_type ele = typename T::value_type();
 
 			if (!val_desc->json_reader(buffer, &ele))
 				break;
@@ -261,6 +264,7 @@ public:
 		if (!ThriftJsonUtil::skip_character(buffer, '['))
 			return false;
 
+		list->clear();
 		while (ThriftJsonUtil::peek_first_meaningful_char(buffer, ch))
 		{
 			if (ch == ']')
@@ -339,7 +343,6 @@ public:
 		const auto *val_desc = VALIMPL::get_instance();
 		int8_t field_type;
 		int32_t count;
-		typename T::value_type ele;
 
 		if (!buffer->readI08(field_type))
 			return false;
@@ -350,6 +353,8 @@ public:
 		set->clear();
 		for (int i = 0; i < count; i++)
 		{
+			typename T::value_type ele = typename T::value_type();
+
 			if (!val_desc->reader(buffer, &ele))
 				return false;
 
@@ -384,12 +389,12 @@ public:
 		T *set = static_cast<T *>(data);
 		const auto *val_desc = VALIMPL::get_instance();
 		bool is_first = true;
-		typename T::value_type ele;
 		char ch;
 
 		if (!ThriftJsonUtil::skip_character(buffer, '['))
 			return false;
 
+		set->clear();
 		while (ThriftJsonUtil::peek_first_meaningful_char(buffer, ch))
 		{
 			if (ch == ']')
@@ -406,6 +411,8 @@ public:
 				if (ch != ',')
 					break;
 			}
+
+			typename T::value_type ele = typename T::value_type();
 
 			if (!val_desc->json_reader(buffer, &ele))
 				break;
@@ -472,8 +479,6 @@ public:
 		const auto *val_desc = VALIMPL::get_instance();
 		int8_t field_type;
 		int32_t count;
-		typename T::key_type key;
-		typename T::mapped_type val;
 
 		if (!buffer->readI08(field_type))
 			return false;
@@ -487,6 +492,9 @@ public:
 		map->clear();
 		for (int i = 0; i < count; i++)
 		{
+			typename T::key_type key = typename T::key_type();
+			typename T::mapped_type val = typename T::mapped_type();
+
 			if (!key_desc->reader(buffer, &key))
 				return false;
 
@@ -532,13 +540,12 @@ public:
 		const auto *key_desc = KEYIMPL::get_instance();
 		const auto *val_desc = VALIMPL::get_instance();
 		bool is_first = true;
-		typename T::key_type key;
-		typename T::mapped_type val;
 		char ch;
 
 		if (!ThriftJsonUtil::skip_character(buffer, '['))
 			return false;
 
+		map->clear();
 		while (ThriftJsonUtil::peek_first_meaningful_char(buffer, ch))
 		{
 			if (ch == ']')
@@ -555,6 +562,9 @@ public:
 				if (ch != ',')
 					break;
 			}
+
+			typename T::key_type key = typename T::key_type();
+			typename T::mapped_type val = typename T::mapped_type();
 
 			if (!ThriftJsonUtil::skip_character(buffer, '{'))
 				return false;
