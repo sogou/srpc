@@ -199,12 +199,82 @@ TEST(SRPCHttp, unittest)
 	test_pb<SRPCHttpServer, TestPB::SRPCHttpClient>(server);
 }
 
+TEST(ThriftJson, skip_unknown_field)
+{
+	const char *values[] = {
+		"{}", "[]", "[ ]", "{\"x\":1}", "{\"x\":1,\"y\":[1,2]}", "[1]",
+		"[1,2,3]", "[[],{}]", "[{\"key\":\"k\",\"value\":{\"z\":[true,null]}}]",
+		"\"str\"", "true", "false", "null",
+	};
+	const char *bad_values[] = {
+		"{", "[", "[1", "[1}", "{\"x\":1]", "[1 2]", "{\"x\"}", "{1:2}",
+	};
+
+	for (const char *value : values)
+	{
+		std::string json = std::string("{\"a\":1,\"unknown\":") + value + ",\"b\":2}";
+		TestThrift::addRequest req;
+		RPCBuffer buf;
+		ThriftBuffer buffer(&buf);
+
+		buf.append(json.data(), json.size(), BUFFER_MODE_NOCOPY);
+		EXPECT_TRUE(req.descriptor->json_reader(&buffer, &req)) << json;
+		EXPECT_EQ(req.a, 1);
+		EXPECT_EQ(req.b, 2) << json;
+	}
+
+	for (const char *value : bad_values)
+	{
+		std::string json = std::string("{\"unknown\":") + value + "}";
+		TestThrift::addRequest req;
+		RPCBuffer buf;
+		ThriftBuffer buffer(&buf);
+
+		buf.append(json.data(), json.size(), BUFFER_MODE_NOCOPY);
+		EXPECT_FALSE(req.descriptor->json_reader(&buffer, &req)) << json;
+	}
+}
+
 TEST(BRPC, unittest)
 {
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;
 	BRPCServer server(&server_params);
 
 	test_pb<BRPCServer, TestPB::BRPCClient>(server);
+}
+
+TEST(ThriftJson, double)
+{
+	using ELE = ThriftDescriptorImpl<double, TDT_DOUBLE, void, void>;
+	using LIST = std::vector<double>;
+	const auto *desc = ThriftDescriptorImpl<LIST, TDT_LIST, void, ELE>::get_instance();
+	const LIST in = { 0, 1.5, -2, 0.1, 1.0 / 3, 1e-9, 6.02214076e23, 1.7976931348623157e308 };
+	std::string json;
+	RPCBuffer buf;
+	ThriftBuffer buffer(&buf);
+	const void *p;
+	size_t len;
+
+	EXPECT_TRUE(desc->json_writer(&in, &buffer));
+	while (len = buf.fetch(&p), len > 0)
+		json.append((const char *)p, len);
+
+	EXPECT_EQ(json.substr(0, 14), "[0,1.5,-2,0.1,");
+	for (size_t piece = 1; piece <= json.size(); piece++)
+	{
+		LIST out;
+		RPCBuffer in_buf;
+		ThriftBuffer in_buffer(&in_buf);
+
+		for (size_t i = 0; i < json.size(); i += piece)
+		{
+			in_buf.append(json.data() + i, std::min(piece, json.size() - i),
+						  BUFFER_MODE_NOCOPY);
+		}
+
+		EXPECT_TRUE(desc->json_reader(&in_buffer, &out));
+		EXPECT_EQ(in, out);
+	}
 }
 
 TEST(Thrift, unittest)

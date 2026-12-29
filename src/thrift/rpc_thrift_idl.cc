@@ -250,10 +250,9 @@ bool ThriftJsonUtil::read_double(ThriftBuffer *buffer, double& d)
 		}
 
 		str.append(base, base + i);
+		buffer->buffer->seek(i);
 		if (i < buflen)
 			break;
-
-		buffer->buffer->seek(buflen);
 	}
 
 	if (str.empty())
@@ -271,7 +270,8 @@ bool ThriftJsonUtil::read_double(ThriftBuffer *buffer, double& d)
 		 || end > str.c_str() + str.size())	// should never happend
 		return false;
 
-	buffer->buffer->seek(str.c_str() + str.size() - end);
+	// give back what strtod() did not use
+	buffer->buffer->seek(end - (str.c_str() + str.size()));
 	return true;
 }
 
@@ -443,16 +443,30 @@ bool ThriftJsonUtil::skip_one_element(ThriftBuffer *buffer)
 	if (!peek_first_meaningful_char(buffer, ch))
 		return false;
 
-	if (ch == '{')
+	if (ch == '{' || ch == '[')
 	{
-		while (ch != '}')
+		const char end = (ch == '{' ? '}' : ']');
+
+		buffer->buffer->seek(1);
+		if (!peek_first_meaningful_char(buffer, ch))
+			return false;
+
+		if (ch == end)
 		{
 			buffer->buffer->seek(1);
-			if (!read_string(buffer, nullptr))
-				return false;
+			return true;
+		}
 
-			if (!skip_character(buffer, ':'))
-				return false;
+		while (true)
+		{
+			if (end == '}')
+			{
+				if (!read_string(buffer, nullptr))
+					return false;
+
+				if (!skip_character(buffer, ':'))
+					return false;
+			}
 
 			if (!skip_one_element(buffer))
 				return false;
@@ -460,28 +474,13 @@ bool ThriftJsonUtil::skip_one_element(ThriftBuffer *buffer)
 			if (!peek_first_meaningful_char(buffer, ch))
 				return false;
 
-			if (ch != ',' && ch == '}')
-				return false;
-		}
-
-		return true;
-	}
-	else if (ch == '[')
-	{
-		while (ch != ']')
-		{
 			buffer->buffer->seek(1);
-			if (!skip_one_element(buffer))
-				return false;
+			if (ch == end)
+				return true;
 
-			if (!peek_first_meaningful_char(buffer, ch))
-				return false;
-
-			if (ch != ',' && ch == ']')
+			if (ch != ',')
 				return false;
 		}
-
-		return true;
 	}
 	else if (ch == '\"')
 		return read_string(buffer, nullptr);
