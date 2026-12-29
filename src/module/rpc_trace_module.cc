@@ -113,10 +113,13 @@ bool TraceModule::server_end(SubTask *task, RPCModuleData& data)
 void TraceModule::client_begin_request(protocol::HttpRequest *req,
 									   RPCModuleData& data) const
 {
-	data[SRPC_HTTP_METHOD] = req->get_method();
+	const char *method = req->get_method();
+
+	// RPC over HTTP is always POST, and it is not set before serialize_meta()
+	data[SRPC_HTTP_METHOD] = method ? method : "POST";
 
 	const void *body;
-	size_t body_len;
+	size_t body_len = 0;	// not set if the request has never been parsed
 	req->get_parsed_body(&body, &body_len);
 	data[SRPC_HTTP_REQ_LEN] = std::to_string(body_len);
 }
