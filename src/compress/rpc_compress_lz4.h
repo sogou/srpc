@@ -17,6 +17,7 @@
 #ifndef __RPC_COMPRESS_LZ4_H__
 #define __RPC_COMPRESS_LZ4_H__
 
+#include <stdlib.h>
 #include "lz4.h"
 #include "lz4frame.h"
 #include "rpc_basic.h"
@@ -24,7 +25,7 @@
 namespace srpc
 {
 
-//#define IN_CHUNK_SIZE  (16*1024)
+static constexpr size_t LZ4_IN_CHUNK_SIZE = 64 * 1024;
 
 static constexpr LZ4F_preferences_t kPrefs = {
 	{
@@ -102,80 +103,60 @@ static int LZ4CompressIOVec(RPCBuffer *src, RPCBuffer *dst)
 {
 	const void *in_buf;
 	size_t in_len;
-	void *out_buf;
-	size_t out_len;
 	size_t total_out;
-	size_t header_size;
-	size_t compressed_size;
+	size_t ret;
 	LZ4F_cctx *ctx = NULL;
-	size_t const ctx_status = LZ4F_createCompressionContext(&ctx, LZ4F_VERSION);
+	// LZ4F functions need a contiguous buffer of LZ4F_compressBound(), while
+	// RPCBuffer::acquire() may give less than what is asked for.
+	const size_t out_len = LZ4F_compressBound(LZ4_IN_CHUNK_SIZE, &kPrefs);
+	char *out_buf = (char *)malloc(out_len);
 
-	if (LZ4F_isError(ctx_status))
-	{
-		LZ4F_freeCompressionContext(ctx);
+	if (!out_buf)
 		return -1;
-	}
 
-	out_len = LZ4F_HEADER_SIZE_MAX;
-	if (dst->acquire(&out_buf, &out_len) == false)
+	if (LZ4F_isError(LZ4F_createCompressionContext(&ctx, LZ4F_VERSION)))
 	{
-		LZ4F_freeCompressionContext(ctx);
+		free(out_buf);
 		return -1;
 	}
 
 	// write frame header
-	header_size = LZ4F_compressBegin(ctx, out_buf, out_len, &kPrefs);
-	if (LZ4F_isError(header_size))
-	{
-		LZ4F_freeCompressionContext(ctx);
-		return -1;
-	}
+	ret = LZ4F_compressBegin(ctx, out_buf, out_len, &kPrefs);
+	if (LZ4F_isError(ret) || !dst->write(out_buf, ret))
+		goto failed;
 
-	dst->backup(out_len - header_size);
-	total_out = header_size;
-	//int count = 0;
+	total_out = ret;
 	// write every in_buf
 	while ((in_len = src->fetch(&in_buf)) != 0)
 	{
-		//count++;
-		out_len = LZ4F_compressBound(in_len, &kPrefs);
-		if (dst->acquire(&out_buf, &out_len) == false)
+		while (in_len > 0)
 		{
-			LZ4F_freeCompressionContext(ctx);
-			return -1;
-		}
+			size_t len = in_len < LZ4_IN_CHUNK_SIZE ? in_len : LZ4_IN_CHUNK_SIZE;
 
-		compressed_size = LZ4F_compressUpdate(ctx, out_buf, out_len,
-												   in_buf, in_len, NULL);
-		if (LZ4F_isError(compressed_size))
-		{
-			LZ4F_freeCompressionContext(ctx);
-			return -1;
-		}
+			ret = LZ4F_compressUpdate(ctx, out_buf, out_len, in_buf, len, NULL);
+			if (LZ4F_isError(ret) || !dst->write(out_buf, ret))
+				goto failed;
 
-		dst->backup(out_len - compressed_size);
-		total_out += compressed_size;
+			total_out += ret;
+			in_buf = (const char *)in_buf + len;
+			in_len -= len;
+		}
 	}
 
 	// flush whatever remains within internal buffers
-	out_len = LZ4F_compressBound(0, &kPrefs);
-	if (dst->acquire(&out_buf, &out_len) == false)
-	{
-		LZ4F_freeCompressionContext(ctx);
-		return -1;
-	}
+	ret = LZ4F_compressEnd(ctx, out_buf, out_len, NULL);
+	if (LZ4F_isError(ret) || !dst->write(out_buf, ret))
+		goto failed;
 
-	compressed_size = LZ4F_compressEnd(ctx, out_buf, out_len, NULL);
-	if (LZ4F_isError(compressed_size))
-	{
-		LZ4F_freeCompressionContext(ctx);
-		return -1;
-	}
-
-	dst->backup(out_len - compressed_size);
-	total_out += compressed_size;
+	total_out += ret;
 	LZ4F_freeCompressionContext(ctx);
+	free(out_buf);
 	return (int)total_out;
+
+failed:
+	LZ4F_freeCompressionContext(ctx);
+	free(out_buf);
+	return -1;
 }
 
 /*
