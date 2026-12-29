@@ -126,6 +126,75 @@ void test_pb(SERVER& server)
 	server.stop();
 }
 
+class OrderItem : public ThriftIDLMessage
+{
+public:
+	int32_t id = 0;
+	int32_t extra = 0;
+
+	struct ISSET
+	{
+		bool extra = false;
+	} __isset;
+
+	OrderItem()
+	{
+		this->elements = ThriftElementsImpl<OrderItem>::get_elements_instance();
+		this->descriptor = ThriftDescriptorImpl<OrderItem, TDT_STRUCT, void, void>::get_instance();
+	}
+
+private:
+	static void StaticElementsImpl(std::list<struct_element> *elements)
+	{
+		using I32 = ThriftDescriptorImpl<int32_t, TDT_I32, void, void>;
+		const OrderItem *st = (const OrderItem *)0;
+		const char *base = (const char *)st;
+		(void)base;
+		elements->push_back({I32::get_instance(), "extra", (const char *)(&st->__isset.extra) - base, (const char *)(&st->extra) - base, 2, THRIFT_STRUCT_FIELD_OPTIONAL});
+		elements->push_back({I32::get_instance(), "id", 0, (const char *)(&st->id) - base, 1, THRIFT_STRUCT_FIELD_REQUIRED});
+	}
+	friend class ThriftElementsImpl<OrderItem>;
+};
+
+TEST(Thrift, field_order)
+{
+	// fields are written by the peer in any order
+	const int16_t orders[2][2] = { { 1, 2 }, { 2, 1 } };
+
+	for (const auto& order : orders)
+	{
+		TestThrift::addRequest req;
+		OrderItem item;	// declared as "2: optional i32 extra, 1: required i32 id"
+		ThriftIDLMessage *messages[] = { &req, &item };
+
+		for (ThriftIDLMessage *msg : messages)
+		{
+			RPCBuffer buf;
+			ThriftBuffer buffer(&buf);
+
+			for (int16_t id : order)
+			{
+				buffer.writeFieldBegin(TDT_I32, id);
+				buffer.writeI32(id * 10);
+				buffer.writeFieldBegin(TDT_I32, id + 100);	// unknown
+				buffer.writeI32(0);
+			}
+
+			buffer.writeFieldStop();
+			if (msg == &req)
+				EXPECT_TRUE(req.descriptor->reader(&buffer, &req));
+			else
+				EXPECT_TRUE(item.descriptor->reader(&buffer, &item));
+		}
+
+		EXPECT_EQ(req.a, 10);
+		EXPECT_EQ(req.b, 20);
+		EXPECT_EQ(item.id, 10);
+		EXPECT_EQ(item.extra, 20);
+		EXPECT_TRUE(item.__isset.extra);
+	}
+}
+
 template<class SERVER, class CLIENT>
 void test_thrift(SERVER& server)
 {
