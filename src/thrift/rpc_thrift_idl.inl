@@ -666,8 +666,13 @@ public:
 			if (field_type == TDT_STOP)
 				return true;
 
-			while (it != st->elements->cend() && it->field_id < field_id)
-				++it;
+			// fields usually arrive in the order of the elements
+			if (it == st->elements->cend() || it->field_id != field_id)
+			{
+				it = st->elements->cbegin();
+				while (it != st->elements->cend() && it->field_id != field_id)
+					++it;
+			}
 
 			if (it != st->elements->cend()
 				&& it->field_id == field_id
@@ -678,6 +683,8 @@ public:
 
 				if (!it->desc->reader(buffer, base + it->data_offset))
 					return false;
+
+				++it;
 			}
 			else
 			{
