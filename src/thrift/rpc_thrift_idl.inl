@@ -559,7 +559,7 @@ public:
 			if (!ThriftJsonUtil::skip_character(buffer, '{'))
 				return false;
 
-			if (!ThriftJsonUtil::skip_simple_string(buffer, "key"))
+			if (!ThriftJsonUtil::skip_simple_string(buffer, "\"key\""))
 				return false;
 
 			if (!ThriftJsonUtil::skip_character(buffer, ':'))
@@ -571,7 +571,7 @@ public:
 			if (!ThriftJsonUtil::skip_character(buffer, ','))
 				return false;
 
-			if (!ThriftJsonUtil::skip_simple_string(buffer, "value"))
+			if (!ThriftJsonUtil::skip_simple_string(buffer, "\"value\""))
 				return false;
 
 			if (!ThriftJsonUtil::skip_character(buffer, ':'))
@@ -580,7 +580,9 @@ public:
 			if (!val_desc->json_reader(buffer, &val))
 				break;
 
-			ThriftJsonUtil::skip_character(buffer, '}');
+			if (!ThriftJsonUtil::skip_character(buffer, '}'))
+				return false;
+
 			map->insert(std::make_pair(std::move(key), std::move(val)));
 		}
 

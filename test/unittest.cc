@@ -191,6 +191,29 @@ TEST(SRPC, unittest)
 	test_thrift<SRPCServer, TestThrift::SRPCClient>(server);
 }
 
+TEST(ThriftJson, map)
+{
+	using KEY = ThriftDescriptorImpl<std::string, TDT_STRING, void, void>;
+	using VAL = ThriftDescriptorImpl<int32_t, TDT_I32, void, void>;
+	using MAP = std::map<std::string, int32_t>;
+	const auto *desc = ThriftDescriptorImpl<MAP, TDT_MAP, KEY, VAL>::get_instance();
+	const MAP in = { { "one", 1 }, { "two", 2 } };
+	MAP out;
+	RPCBuffer buf;
+	ThriftBuffer buffer(&buf);
+
+	EXPECT_TRUE(desc->json_writer(&in, &buffer));
+	EXPECT_TRUE(desc->json_reader(&buffer, &out));
+	EXPECT_EQ(in, out);
+
+	const std::string bad = "[{\"key\":\"one\",\"value\":1]";
+	RPCBuffer bad_buf;
+	ThriftBuffer bad_buffer(&bad_buf);
+
+	bad_buf.append(bad.data(), bad.size(), BUFFER_MODE_NOCOPY);
+	EXPECT_FALSE(desc->json_reader(&bad_buffer, &out));
+}
+
 TEST(SRPCHttp, unittest)
 {
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;
