@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 #include "workflow/WFOperator.h"
 #include "workflow/WFFacilities.h"
+#include "srpc/rpc_compress.h"
 #include "test_pb.srpc.h"
 #include "test_thrift.srpc.h"
 
@@ -51,6 +52,41 @@ public:
 			response->set_str(std::string(request->str(), request->idx()));
 	}
 };
+
+TEST(Compress, message_size)
+{
+	const RPCCompressor *compressor = RPCCompressor::get_instance();
+	const size_t sizes[] = { 1, 1000, 2000, 2048, 5000, 65536, 300000, 3000000 };
+
+	for (int type : { RPCCompressSnappy, RPCCompressGzip, RPCCompressZlib, RPCCompressLz4 })
+	{
+		for (size_t size : sizes)
+		{
+			for (bool random : { false, true })
+			{
+				std::string in(size, 'a');
+				std::string out;
+				RPCBuffer src;
+				RPCBuffer compressed;
+				RPCBuffer dst;
+				const void *p;
+				size_t len;
+
+				for (size_t i = 0; random && i < size; i++)
+					in[i] = (char)rand();
+
+				src.append(in.data(), in.size(), BUFFER_MODE_COPY);
+				EXPECT_GT(compressor->serialize_to_compressed(&src, &compressed, type), 0)
+					<< "type " << type << " size " << size;
+				EXPECT_EQ(compressor->parse_from_compressed(&compressed, &dst, type), (int)size);
+				while (len = dst.fetch(&p), len > 0)
+					out.append((const char *)p, len);
+
+				EXPECT_TRUE(in == out) << "type " << type << " size " << size;
+			}
+		}
+	}
+}
 
 class TestThriftServiceImpl : public TestThrift::Service
 {
