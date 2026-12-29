@@ -599,6 +599,10 @@ inline int TRPCMessage::compress_type_trpc_srpc(int trpc_content_encoding) const
 			return RPCCompressGzip;
 		case TrpcCompressType::TRPC_SNAPPY_COMPRESS :
 			return RPCCompressSnappy;
+		case TrpcCompressType::TRPC_ZLIB_COMPRESS :
+			return RPCCompressZlib;
+		case TrpcCompressType::TRPC_LZ4_COMPRESS :
+			return RPCCompressLz4;
 		default :
 			return -1;
 	}

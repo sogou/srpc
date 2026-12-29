@@ -223,21 +223,22 @@ TEST(ThriftHttp, unittest)
 	test_thrift<ThriftHttpServer, TestThrift::ThriftHttpClient>(server);
 }
 
-TEST(SRPC_COMPRESS, unittest)
+template<class SERVER, class CLIENT>
+void test_compress(unsigned short port)
 {
 	WFFacilities::WaitGroup wg(1);
 
 	RPCServerParams server_params = RPC_SERVER_PARAMS_DEFAULT;
 	RPCClientParams client_params = RPC_CLIENT_PARAMS_DEFAULT;
-	SRPCServer server(&server_params);
+	SERVER server(&server_params);
 	TestPBServiceImpl impl;
 
 	server.add_service(&impl);
-	EXPECT_TRUE(server.start("127.0.0.1", 9964) == 0) << "server start failed";
+	EXPECT_TRUE(server.start("127.0.0.1", port) == 0) << "server start failed";
 
 	client_params.host = "127.0.0.1";
-	client_params.port = 9964;
-	TestPB::SRPCClient client(&client_params);
+	client_params.port = port;
+	CLIENT client(&client_params);
 
 	AddRequest req;
 
@@ -273,3 +274,12 @@ TEST(SRPC_COMPRESS, unittest)
 	server.stop();
 }
 
+TEST(SRPC_COMPRESS, unittest)
+{
+	test_compress<SRPCServer, TestPB::SRPCClient>(9964);
+}
+
+TEST(TRPC_COMPRESS, unittest)
+{
+	test_compress<TRPCServer, TestPB::TRPCClient>(9966);
+}
