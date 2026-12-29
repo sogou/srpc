@@ -90,3 +90,51 @@ TEST(var_unittest, TimedGaugeVar)
 	delete gauge;
 }
 
+class HistogramCollector : public RPCVarCollector
+{
+public:
+	void collect_gauge(RPCVar *gauge, double data) override { }
+	void collect_counter_each(RPCVar *counter, const std::string& label,
+							  double data) override { }
+	void collect_histogram_begin(RPCVar *histogram) override { }
+	void collect_histogram_each(RPCVar *histogram, double bucket_boundary,
+								size_t current_count) override
+	{
+		this->buckets.push_back(current_count);
+	}
+	void collect_histogram_end(RPCVar *histogram, double sum,
+							   size_t count) override
+	{
+		this->count = count;
+	}
+	void collect_summary_begin(RPCVar *summary) override { }
+	void collect_summary_each(RPCVar *summary, double quantile,
+							  double quantile_out) override { }
+	void collect_summary_end(RPCVar *summary, double sum,
+							 size_t count) override { }
+
+public:
+	std::vector<size_t> buckets;
+	size_t count = 0;
+};
+
+TEST(var_unittest, HistogramVar)
+{
+	HistogramVar histogram("latency", "request latency", {1, 10, 100});
+	HistogramCollector collector;
+
+	for (double value : {0.5, 5.0, 6.0, 50.0, 500.0, 600.0})
+		histogram.observe(value);
+
+	// "le" buckets of Prometheus are cumulative
+	histogram.collect(&collector);
+	EXPECT_EQ(collector.buckets, std::vector<size_t>({1, 3, 4, 6}));
+	EXPECT_EQ(collector.count, 6);
+
+	// the raw counts are not
+	EXPECT_EQ(*histogram.get_bucket_counts(), std::vector<size_t>({1, 2, 1, 2}));
+
+	histogram.reset();
+	EXPECT_EQ(*histogram.get_bucket_counts(), std::vector<size_t>({0, 0, 0, 0}));
+	EXPECT_EQ(histogram.get_count(), 0);
+}
